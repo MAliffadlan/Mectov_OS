@@ -75,7 +75,8 @@ typedef struct {
 
 typedef struct {
     char       name[MODULE_NAME_MAX];
-    uint32_t   base, size;
+    uintptr_t  base;       // pointer-sized: a module base is a pointer
+    uint32_t   size;
     int      (*init)(void);
     int      (*exit)(void);
     int        in_use;
@@ -364,7 +365,7 @@ int module_load(const char* path) {
                 why = "malformed ELF tables"; goto out_block;
             }
             const char* sname = strtab + s->st_name;
-            uint32_t S;
+            uintptr_t S;
             if (s->st_shndx == SHN_UNDEF) {
                 ksym_t* k = ksym_lookup(sname);
                 if (!k) {
@@ -373,15 +374,15 @@ int module_load(const char* path) {
                     ret = -1;
                     goto out_block;
                 }
-                S = (uint32_t)k->addr;
+                S = k->addr;
             } else if (s->st_shndx == SHN_ABS) {
                 S = s->st_value;
             } else if (s->st_shndx < eh->e_shnum && secbase[s->st_shndx]) {
-                S = (uint32_t)(secbase[s->st_shndx] + s->st_value);
+                S = (uintptr_t)secbase[s->st_shndx] + s->st_value;
             } else {
                 why = "malformed ELF tables"; goto out_block;
             }
-            uint32_t P = (uint32_t)(target + rels[r].r_offset);
+            uintptr_t P = (uintptr_t)target + rels[r].r_offset;
             // ELF32 REL: the addend lives in the word being patched.
             uint32_t A = *(uint32_t*)P;
             *(uint32_t*)P = (type == MOD_R_386_32) ? (S + A) : (S + A - P);
@@ -405,7 +406,7 @@ int module_load(const char* path) {
             // call an arbitrary address (the export boundary, bypassed).
             if (!secbase[syms[s].st_shndx]) continue;
             const char* sname = strtab + syms[s].st_name;
-            uint32_t addr = (uint32_t)(secbase[syms[s].st_shndx] + syms[s].st_value);
+            uintptr_t addr = (uintptr_t)secbase[syms[s].st_shndx] + syms[s].st_value;
             if (strcmp(sname, "mod_init") == 0) init = (int (*)(void))addr;
             else if (strcmp(sname, "mod_exit") == 0) exitfn = (int (*)(void))addr;
         }
@@ -437,7 +438,7 @@ int module_load(const char* path) {
     int n = 0;
     while (name[n] && n < MODULE_NAME_MAX - 1) { modules[slot].name[n] = name[n]; n++; }
     modules[slot].name[n] = '\0';
-    modules[slot].base = (uint32_t)block;
+    modules[slot].base = (uintptr_t)block;
     modules[slot].size = total;
     modules[slot].init = init;
     modules[slot].exit = exitfn;
@@ -446,7 +447,7 @@ int module_load(const char* path) {
     slot_reserved[slot] = 0;
     spin_unlock_irqrestore(&module_lock, nf);
 
-    log_loaded(name, (uint32_t)block, total);
+    log_loaded(name, (uint32_t)(uintptr_t)block, total);
     return 0;
 
 out_block:
@@ -480,7 +481,7 @@ int module_unload(const char* name) {
     if (exitfn) exitfn();
 
     nf = spin_lock_irqsave(&module_lock);
-    uint32_t base = modules[slot].base;
+    uintptr_t base = modules[slot].base;
     modules[slot].in_use = 0;
     modules[slot].base = 0;
     modules[slot].size = 0;
