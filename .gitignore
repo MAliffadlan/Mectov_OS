@@ -113,6 +113,13 @@ build.sh
 *.pk3
 assets/q3/
 
+# Loadable-module refusal fixture (v38.175): a plain-text file whose whole
+# point is being refused by the loader. It is data, not output — the blanket
+# `*.txt` above would otherwise keep it out of the repo while the Makefile
+# depends on it (the v38.175 CI build failed exactly so: works locally, no
+# file in CI).
+!modules/notelf/notelf.txt
+
 # LAST RULE, ON PURPOSE: the vendored id Software tree (v38.105) ships
 # verbatim, so nothing above may filter it. Its GPL COPYING.txt/README.txt and
 # q3asm's .txt notes fall under `*.txt`, and it carries a build.sh — both would
