@@ -23,6 +23,7 @@ measurements that port produced, which are still a live to-do list.
 * **[Memory Management](architecture/memory.md)** — Physical page allocation (PMM), Virtual Memory (VMM/Paging), heap isolation, and process tear-down safety.
 * **[Preemptive Scheduler](architecture/scheduler.md)** — Priority Round-Robin scheduler, context switching, interrupt gates, and deadlock prevention.
 * **[Syscall Subsystem](architecture/syscalls.md)** — `int 0x80` Ring 3 interface, register passing, and modular syscall dispatching (`syscall_gui`, `syscall_vfs`, `syscall_net`, etc.).
+* **[Loadable Kernel Modules](architecture/modules.md)** — ELF32 relocatable modules: `insmod`/`rmmod`/`lsmod`, the `.ksyms` export table, the two supported relocations, and every refusal class.
 * **[Why 32-bit only](architecture/why-32bit.md)** — why the 64-bit kernel was removed, and the 301-site pointer-truncation measurement it left behind as a 32-bit to-do list.
 
 ### 2. Device Drivers (`docs/drivers/`)
@@ -48,6 +49,7 @@ measurements that port produced, which are still a live to-do list.
 make clean_all && make         # -> myos.bin
 make iso                       # -> mectov.iso  (./run.sh does this for you)
 ./run.sh                      # builds the ISO, boots QEMU (KVM), 4 cores
-make check                     # 66-suite gate battery (~25 min)
-make check-quick               # 12-suite fast subset
+make check                     # full gate battery (~25 min)
+make check-quick               # fast subset
+python3 scripts/check.py --list        # the suite counts, from the tool
 ```

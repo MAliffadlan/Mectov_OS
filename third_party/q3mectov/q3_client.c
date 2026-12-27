@@ -61,6 +61,10 @@
  * the libc stub headers never shadow the engine's own headers. */
 #include "../q3a/code/game/q_shared.h"
 #include "../q3a/code/qcommon/qcommon.h"
+/* v38.175: Com_QueueEvent is defined in common.c but declared in no header
+ * (upstream relies on a declaration inside common.c itself), so a call from
+ * this file needs it spelled out — GCC 14 rejects implicit declarations. */
+extern void Com_QueueEvent( int time, sysEventType_t type, int value, int value2, int ptrLength, void *ptr );
 
 #include "../../src/include/wm.h"
 #include "../../src/include/theme.h"

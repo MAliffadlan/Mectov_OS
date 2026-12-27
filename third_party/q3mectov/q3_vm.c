@@ -79,7 +79,7 @@ extern int  q3w_cull_untrusted(void);
 /* v38.132: the texture-decode progress hook (q3world_render.h). Typed the same
  * way as the hook itself so this TU needs no renderer header — and no wm.h in
  * the renderer, which is the point of the seam. */
-typedef void (*q3w_progress_fn_t)(int done, int total);
+typedef int (*q3w_progress_fn_t)(int done, int total);  /* must match q3world_render.h */
 extern void q3w_set_progress_hook(q3w_progress_fn_t fn);
 extern int  q3w_cull_enabled(void);
 #include "../../src/include/wm.h"

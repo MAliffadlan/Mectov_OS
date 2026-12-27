@@ -52,7 +52,10 @@ if [ ! -x "$TOOLS/q3asm" ] || [ ! -x "$TOOLS/q3lcc" ] || \
    [ ! -x "$TOOLS/q3rcc" ] || [ ! -x "$TOOLS/q3cpp" ]; then
     echo "[qvm] building id's toolchain (q3asm + lcc)"
     # q3asm is three plain C files.
-    $HOSTCC -O2 -w -o "$TOOLS/q3asm" "$Q3A/q3asm/q3asm.c" "$Q3A/q3asm/cmdlib.c"
+    # -std=gnu89 as well: q3asm shares id's pre-C99 style (an executable as
+    # usual, but built by the same newer host compiler the lcc build below
+    # has to be pinned for).
+    $HOSTCC -O2 -w -std=gnu89 -o "$TOOLS/q3asm" "$Q3A/q3asm/q3asm.c" "$Q3A/q3asm/cmdlib.c"
 
     # lcc is built in a scratch copy so third_party/q3a stays exactly as
     # vendored/modified-only-by-this-script. BUILDDIR redirects every object,
@@ -65,7 +68,12 @@ if [ ! -x "$TOOLS/q3asm" ] || [ ! -x "$TOOLS/q3lcc" ] || \
     # depend on. Refreshing the committed file's timestamp defeats that rule
     # without modifying a byte of upstream source.
     touch "$BUILD/lcc/lburg/gram.c"
-    make -s -C "$BUILD/lcc" all BUILDDIR="$BUILD/sys" >/dev/null
+    # -std=gnu89 (not the default): id's lcc predates C99, uses `constexpr` as
+    # an ordinary identifier (src/c.h), and newer host compilers default to
+    # C23 where that is a keyword. CC, not CFLAGS: lcc's makefile sets
+    # CFLAGS=-g itself and would override anything passed in CFLAGS.
+    make -s -C "$BUILD/lcc" all BUILDDIR="$BUILD/sys" \
+        CC="${HOSTCC:-cc} -std=gnu89" >/dev/null
     cp "$BUILD/sys/lcc"  "$TOOLS/q3lcc"
     cp "$BUILD/sys/rcc"  "$TOOLS/q3rcc"
     cp "$BUILD/sys/cpp"  "$TOOLS/q3cpp"

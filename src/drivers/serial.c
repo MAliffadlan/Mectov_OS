@@ -2,6 +2,7 @@
 #include "../include/io.h"
 #include "../include/spinlock.h"
 #include "../include/klog.h"
+#include "../include/module.h"
 
 // Fase 3 (per-CPU scheduler): serial output now originates from every core, so
 // a bare write interleaves byte-by-byte between CPUs and garbles every log
@@ -165,6 +166,7 @@ void write_serial_string(const char* str) {
     spin_unlock(&serial_lock);
     __asm__ __volatile__("push %0; popfl" : : "r"(eflags));
 }
+EXPORT_SYMBOL(write_serial_string);
 
 // Write a raw buffer in ONE locked call so a multi-byte message (e.g. an app
 // writing to fd 1/2) cannot be split by another CPU's log lines.

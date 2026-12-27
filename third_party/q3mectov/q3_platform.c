@@ -40,6 +40,11 @@ extern void write_serial_string(const char *s);
  * (q3_kernel.c holds libc; this file holds the Sys_* platform calls.) */
 #include <stdint.h>
 
+/* v38.175: GCC 14 makes implicit-function-declaration an error; this is
+ * defined 8 lines below its call site, so declare it first. */
+void q3_exit_marker(void);
+
+
 void *Sys_HeapAlloc(unsigned int size);  /* fwd, below */
 
 static unsigned int q3_msec_base;

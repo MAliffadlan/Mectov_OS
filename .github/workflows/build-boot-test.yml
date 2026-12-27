@@ -77,6 +77,13 @@ jobs:
           # docs/architecture/why-32bit.md for the categorisation of the
           # existing ones (most are mandated by hardware or the int 0x80 ABI).
           python3 scripts/ptr_trunc_audit.py --check
+      - name: Syscall table doc is current
+        run: |
+          # No QEMU, milliseconds. The 132-entry table in
+          # docs/architecture/syscalls.md is generated from src/include/
+          # syscall.h; this fails when a syscall was added without
+          # regenerating it, so the reference doc cannot drift from the ABI.
+          python3 scripts/syscall_doc_test.py
 
       - name: Build boot ISO
         run: |
@@ -96,7 +103,7 @@ jobs:
       - name: Create disk images
         run: |
           # Fresh, empty images — the same way run.sh creates them locally.
-          dd if=/dev/zero of=disk.img bs=512 count=4096 status=none
+          dd if=/dev/zero of=disk.img bs=512 count=8192 status=none
           dd if=/dev/zero of=ext2.img bs=1M count=16 status=none
           mkfs.ext2 -F ext2.img > /dev/null 2>&1
           # System blobs for the debloated kernel (v38.81): doom1.wad /
@@ -114,6 +121,15 @@ jobs:
             myos.bin
             disk.img
             ext2.img
+            build/mods/hello.o
+            build/mods/badsym.o
+            build/mods/badrel.o
+            build/mods/notelf.txt
+            build/mods/noinit.o
+            build/mods/initfail.o
+            build/mods/hugebss.o
+            build/mods/badreloc.o
+            build/mods/truncelf.o
           if-no-files-found: error
           retention-days: 1
 
@@ -197,6 +213,15 @@ jobs:
           # home<->user parent cycle. The pre-fix kernel spins in
           # vfs_clear_children() before login; the fixed one logs in.
           python3 scripts/vfs_cycle_test.py --timeout 240
+
+      - name: Loadable kernel modules (TCG)
+        run: |
+          # v38.175: insmod/lsmod/rmmod through the shell plus every refusal
+          # class a user-writable /mods makes reachable. The gate parses the
+          # [MOD] serial lines (shell print() is GUI-only) and pre-flights
+          # build/mods/hello.o with readelf so the canary export fixture
+          # cannot silently stop exercising the loader.
+          python3 scripts/kmod_test.py --timeout 300
 
       - name: Ring 3 syscall fuzzer regression (TCG)
         run: |

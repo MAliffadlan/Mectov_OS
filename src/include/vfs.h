@@ -37,8 +37,12 @@
 // space") and the boot silently kept the PREVIOUS copy of every app. The
 // sector map that vfs_alloc_sectors builds on the stack grows to 8 KB with
 // this, which fits the 32 KB kernel stack.
-#define VFS_DISK_SECTORS  8192 // total sectors on the 4MB image (run.sh and
-                               // check.py create the image with the same count)
+#define VFS_DISK_SECTORS  8192 // total sectors on the 4MB image. run.sh,
+                               // scripts/check.py and CI create it with this
+                               // count; the older suites that make their own
+                               // disk.img (ahci/usb/virtio/virtiogpu) match it
+                               // since v38.175 — they were still 4096 (2 MB),
+                               // which the current app set cannot hold.
 // v3 (v38.23): node table gained uid/gid/mode (ownership + permissions). An
 // image written by an older layout is rejected so the table is rebuilt with
 // the new fields instead of reading garbage ownership into every node.

@@ -191,6 +191,15 @@ OBJS = $(OBJ_DIR)/src/sys/interrupt_entry.o \
        $(SRCS:%.c=$(OBJ_DIR)/%.o) \
        $(OBJ_DIR)/boot.o \
        $(OBJ_DIR)/gcalc_mct.o \
+       $(OBJ_DIR)/mod_hello_o.o \
+       $(OBJ_DIR)/mod_badsym_o.o \
+       $(OBJ_DIR)/mod_badrel_o.o \
+       $(OBJ_DIR)/mod_notelf_txt.o \
+       $(OBJ_DIR)/mod_noinit_o.o \
+       $(OBJ_DIR)/mod_initfail_o.o \
+       $(OBJ_DIR)/mod_hugebss_o.o \
+       $(OBJ_DIR)/mod_badreloc_o.o \
+       $(OBJ_DIR)/mod_truncelf_o.o \
        $(OBJ_DIR)/hello_mct.o \
        $(OBJ_DIR)/keyshow_mct.o \
        $(OBJ_DIR)/clock_mct.o \
@@ -268,6 +277,38 @@ $(OBJ_DIR)/nxtest_mct.o \
 #   make check-quick    fast subset (12 suites)
 .DEFAULT_GOAL := all32
 all: all32
+# ---- Loadable kernel modules (v38.175) ----
+# Built with the kernel's own flags. hello.o keeps the global-guard stack
+# protector on purpose: it makes __stack_chk_guard/__stack_chk_fail undefined
+# symbols, which is how the gate proves the loader resolves STT_OBJECT
+# exports. badrel.o is built -fPIC on purpose to carry unsupported
+# relocations. See src/include/module.h and docs/architecture/modules.md.
+# -msoft-float/-mno-*: same FPU policy as the kernel core (no x87/SSE of its
+# own); docs/architecture/modules.md's "no float/SSE" limit relies on this.
+MOD_FLOAT_FLAGS = -msoft-float -mno-80387 -mno-sse -mno-mmx
+MOD_CFLAGS = -m32 -std=gnu99 -ffreestanding -O2 -march=i686 -fno-pie -fno-pic \
+             $(MOD_FLOAT_FLAGS) -MMD -MP
+build/mods:
+	mkdir -p $@
+build/mods/hello.o: modules/hello/hello.c | build/mods
+	$(CC) $(MOD_CFLAGS) -fstack-protector-strong -mstack-protector-guard=global -c $< -o $@
+build/mods/badsym.o: modules/badsym/bad.c | build/mods
+	$(CC) $(MOD_CFLAGS) -c $< -o $@
+build/mods/badrel.o: modules/badrel/bad.c | build/mods
+	$(CC) $(MOD_CFLAGS) -fPIC -c $< -o $@
+build/mods/notelf.txt: modules/notelf/notelf.txt | build/mods
+	cp $< $@
+build/mods/noinit.o: modules/noinit/none.c | build/mods
+	$(CC) $(MOD_CFLAGS) -c $< -o $@
+build/mods/initfail.o: modules/initfail/fail.c | build/mods
+	$(CC) $(MOD_CFLAGS) -c $< -o $@
+# Crafted objects for the loader's bounds checks (v38.175 fix pass).
+build/mods/hugebss.o build/mods/badreloc.o build/mods/truncelf.o: build/mods/hello.o scripts/gen_bad_modules.py | build/mods
+	python3 scripts/gen_bad_modules.py build/mods/hello.o build/mods
+mods: build/mods/hello.o build/mods/badsym.o build/mods/badrel.o build/mods/notelf.txt \
+      build/mods/noinit.o build/mods/initfail.o \
+      build/mods/hugebss.o build/mods/badreloc.o build/mods/truncelf.o
+
 all32: $(OBJ_DIR) myos.bin
 
 .PHONY: obj-dirs
@@ -842,6 +883,27 @@ $(OBJ_DIR)/%.o: %.c | $(OBJ_DIR)
 # Auto-dependencies: include the .d files -MMD -MP emitted alongside each
 # object so header changes trigger rebuilds (see CFLAGS comment).
 -include $(OBJS:.o=.d)
+
+# Module fixtures are embedded like the .mct apps so the boot seeds them to
+# /mods without host-side image surgery (v38.175).
+$(OBJ_DIR)/mod_hello_o.o: build/mods/hello.o | $(OBJ_DIR)
+	objcopy -I binary -O elf32-i386 -B i386 $< $@
+$(OBJ_DIR)/mod_badsym_o.o: build/mods/badsym.o | $(OBJ_DIR)
+	objcopy -I binary -O elf32-i386 -B i386 $< $@
+$(OBJ_DIR)/mod_badrel_o.o: build/mods/badrel.o | $(OBJ_DIR)
+	objcopy -I binary -O elf32-i386 -B i386 $< $@
+$(OBJ_DIR)/mod_notelf_txt.o: build/mods/notelf.txt | $(OBJ_DIR)
+	objcopy -I binary -O elf32-i386 -B i386 $< $@
+$(OBJ_DIR)/mod_noinit_o.o: build/mods/noinit.o | $(OBJ_DIR)
+	objcopy -I binary -O elf32-i386 -B i386 $< $@
+$(OBJ_DIR)/mod_initfail_o.o: build/mods/initfail.o | $(OBJ_DIR)
+	objcopy -I binary -O elf32-i386 -B i386 $< $@
+$(OBJ_DIR)/mod_hugebss_o.o: build/mods/hugebss.o | $(OBJ_DIR)
+	objcopy -I binary -O elf32-i386 -B i386 $< $@
+$(OBJ_DIR)/mod_badreloc_o.o: build/mods/badreloc.o | $(OBJ_DIR)
+	objcopy -I binary -O elf32-i386 -B i386 $< $@
+$(OBJ_DIR)/mod_truncelf_o.o: build/mods/truncelf.o | $(OBJ_DIR)
+	objcopy -I binary -O elf32-i386 -B i386 $< $@
 
 myos.bin: $(OBJS)
 	$(LD) $(LDFLAGS) $(OBJS) -o myos.bin

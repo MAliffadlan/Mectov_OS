@@ -568,7 +568,10 @@ static int q3w_ncaseeq(const char *a, const char *b, int n) {
 static q3bsp_shader_decls_t s_decls;
 static int s_decls_tried;
 
-static const q3bsp_shader_decl_t *q3w_decls_ready(void) {
+/* v38.175: returns the decls SET, not a single decl. GCC 13 only warned about
+ * the old return type; GCC 14 makes it an error, and the old spelling was a
+ * genuine type confusion at the one call site that dereferences it. */
+static const q3bsp_shader_decls_t *q3w_decls_ready(void) {
     if (!s_decls_tried) {
         s_decls_tried = 1;
         q3bsp_read_shader_decls(&s_decls);

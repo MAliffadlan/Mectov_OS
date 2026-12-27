@@ -1340,7 +1340,16 @@ uint32_t vmm_setup_user_stack(uint32_t page_dir, uint32_t stack_top) {
     // page below the task's stack range stays permanently unmapped as a guard
     // page — an overflow faults there and kills the task instead of silently
     // corrupting whatever sits underneath.
-    return stack_top;
+    //
+    // i386 SysV ABI: at a function's ENTRY, ESP % 16 == 12 — callers align
+    // the stack to 16 before `call`, which pushes the 4-byte return address.
+    // GCC relies on that for aligned SSE spills (fputest's verify() does
+    // `movaps [esp], xmm2`; GCC 14 emits it where GCC 13 did not). Returning
+    // the 16-aligned stack_top broke the assumption, and the task died with
+    // a #GP before printing anything. So present the ABI's entry value and
+    // reserve the 4-byte return-address slot; the first `ret` then lands at
+    // an arbitrary value, same as a real ABI call chain.
+    return stack_top - 4;
 }
 
 int vmm_unmap_page(uint32_t page_dir, uint32_t vaddr) {

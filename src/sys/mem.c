@@ -5,6 +5,7 @@
 #include "../include/serial.h"
 #include "../include/spinlock.h"
 #include "../include/msr.h"
+#include "../include/module.h"
 
 static spinlock_t heap_lock = SPINLOCK_INIT;
 
@@ -70,6 +71,7 @@ static pte_t mmio_page_tables[MMIO_WINDOW_PT][PT_ENTRIES] __attribute__((aligned
 // paging_init; consulted by page fillers before setting PAGE_NX.
 static int nx_enabled = 0;
 int paging_nx_enabled(void) { return nx_enabled; }
+EXPORT_SYMBOL(paging_nx_enabled);
 
 // Why SMEP is or is not on. Kept as a tri-state rather than a bool so a reader
 // of the boot log can distinguish "the CPU cannot do it" from "we never got as
@@ -425,6 +427,7 @@ void* kmalloc(uint32_t size) {
     __asm__ __volatile__("push %0; popfl" : : "r"(eflags));
     return result;
 }
+EXPORT_SYMBOL(kmalloc);
 
 void kfree(void* p) {
     if (!p) return;
@@ -477,6 +480,7 @@ void kfree(void* p) {
     spin_unlock(&heap_lock);
     __asm__ __volatile__("push %0; popfl" : : "r"(eflags));
 }
+EXPORT_SYMBOL(kfree);
 
 void* krealloc(void* ptr, uint32_t new_size) {
     if (!ptr) return kmalloc(new_size);

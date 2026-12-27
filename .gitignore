@@ -68,6 +68,9 @@ __pycache__/
 .vscode/
 .idea/
 .junie/
+
+# Isolated implementation worktrees (not source or build artifacts)
+.worktrees/
 .cursorrules
 .windsurfrules
 
@@ -86,6 +89,13 @@ QODER.md
 .opencode.json
 .mcp.json
 
+# Review/scan scratch that must never be committed: `--include-uncommitted` is
+# the review-package dump from a code-review run, `.security-gate-reason` is a
+# refusal log whose scan swept disk.img/myos.bin/mectov.iso and flagged exec()
+# inside compiled binaries. Both are artefacts of a tool run, not sources.
+--include-uncommitted
+.security-gate-reason
+
 # One-off utility scripts
 refactor.py
 rewrite.py
@@ -102,6 +112,13 @@ build.sh
 # cover a copy dropped into the tree by hand. See README "Game data".
 *.pk3
 assets/q3/
+
+# Loadable-module refusal fixture (v38.175): a plain-text file whose whole
+# point is being refused by the loader. It is data, not output — the blanket
+# `*.txt` above would otherwise keep it out of the repo while the Makefile
+# depends on it (the v38.175 CI build failed exactly so: works locally, no
+# file in CI).
+!modules/notelf/notelf.txt
 
 # LAST RULE, ON PURPOSE: the vendored id Software tree (v38.105) ships
 # verbatim, so nothing above may filter it. Its GPL COPYING.txt/README.txt and

@@ -38,7 +38,16 @@ ISO = os.path.join(ROOT, "mectov.iso")
 # sequence is part of the contract.
 SUITES = [
     ("ptr_trunc",        "ptr_trunc_audit.py",         30),
+    # The syscall ABI had a 16-of-132 table in docs/architecture/syscalls.md
+    # while the numbering lived only in syscall.h. The table is now generated;
+    # this gate fails when a new syscall is added without regenerating it, so
+    # the doc cannot drift from the header again.
+    ("syscall_doc",      "syscall_doc_test.py",          30),
     ("boot",             "boot_test.py",              240),
+    # Loadable kernel modules (v38.175): insmod/lsmod/rmmod through the shell,
+    # plus every refusal class a user-writable /mods makes reachable. The gate
+    # parses [MOD] serial lines, not shell text (print() is GUI-only).
+    ("kmod",             "kmod_test.py",              300),
     # Audit H6: a crafted native node table with a parent cycle made the
     # ancestor walk spin forever at boot. This suite patches a COPY of
     # disk.img (home<->user) and requires the normal boot/login path to
@@ -268,7 +277,7 @@ SUITES = [
 # no app launch — it reads the paging banner) and it gates the feature-probe
 # path that nxtest's NX half depends on. nxtest itself stays out of the fast
 # tier: it needs the Terminal, so it costs minutes rather than seconds.
-QUICK = {"boot", "fork", "procfs", "jobcontrol", "fputest", "fuzz",
+QUICK = {"boot", "fork", "procfs", "jobcontrol", "fputest", "fuzz", "syscall_doc",
          "iocache", "app_smoke", "doom", "thread", "cond", "usb", "cpuid", "icmp",
          "rtc", "rtc_decode", "spk_deadline", "canary"}
 
@@ -335,7 +344,7 @@ def recreate_images():
     print("[check]   (use `make check CHECK_ARGS=--keep-images` to keep current images)")
     os.chdir(ROOT)
     subprocess.run(["dd", "if=/dev/zero", "of=disk.img", "bs=512",
-                    "count=4096", "status=none"], check=True)
+                    "count=8192", "status=none"], check=True)
     # v38.107: the volume is sized from the staged Q3 payload. The generated
     # test arena is ~14 KB, so CI (and every run without retail game data) gets
     # the same 16 MB image as before and the ext2-q3.img artifact stays small;
@@ -433,11 +442,16 @@ def main():
     args = ap.parse_args()
 
     if args.list:
-        for row in SUITES:
+        # `--list --quick` shows the fast subset the same way, so the counts
+        # quoted in docs can be read off the tool instead of hand-maintained
+        # (they had gone stale: docs/README.md said 66 suites / 12 quick).
+        rows = [r for r in SUITES if not args.quick or r[0] in QUICK]
+        for row in rows:
             name, script, timeout = row[0], row[1], row[2]
             need = row[4] if len(row) > 3 else ""
             tag = " [needs --kvm]" if need == "kvm" else ""
             print("%-16s %s --timeout %d%s" % (name, script, timeout, tag))
+        print("# %d suites%s" % (len(rows), " (quick)" if args.quick else ""))
         return 0
 
     os.makedirs(LOG_DIR, exist_ok=True)

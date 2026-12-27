@@ -1,0 +1,5 @@
+This is not an ELF file.
+
+The loader must refuse it as "not an ELF32 relocatable" with the OS alive,
+because /mods lives in the user-writable VFS and the parser runs in Ring 0.
+EOF

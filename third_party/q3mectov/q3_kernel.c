@@ -14,6 +14,11 @@
 #include <stdarg.h>
 #include <time.h>  /* stub: time_t/struct tm */
 #include <stdio.h> /* stub: FILE + q3_* stdio decls (self-reference is fine) */
+/* v38.175: GCC 14 makes implicit-function-declaration an error; q3_abort and
+ * q3_free are DEFINED below but were being CALLED above their definitions
+ * (q3_abort at the Com_Error path, q3_free inside q3_realloc) with no
+ * prototype in scope. The stub stdlib.h already declares both. */
+#include <stdlib.h>
 
 /* ===== kernel services ===== */
 extern void *kmalloc(unsigned int size);
