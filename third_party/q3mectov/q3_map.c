@@ -15,6 +15,9 @@
 #include <string.h>
 
 #include "q3_map.h"
+/* v38.175: FS_ReadFile/FS_FreeFile are declared in the engine's qcommon.h;
+ * without it GCC 14 rejects the calls (GCC 13 only warned). */
+#include "../q3a/code/qcommon/qcommon.h"
 
 extern void write_serial_string(const char *s);
 
