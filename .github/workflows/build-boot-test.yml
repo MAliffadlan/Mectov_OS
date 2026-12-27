@@ -125,6 +125,11 @@ jobs:
             build/mods/badsym.o
             build/mods/badrel.o
             build/mods/notelf.txt
+            build/mods/noinit.o
+            build/mods/initfail.o
+            build/mods/hugebss.o
+            build/mods/badreloc.o
+            build/mods/truncelf.o
           if-no-files-found: error
           retention-days: 1
 

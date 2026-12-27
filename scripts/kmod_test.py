@@ -102,19 +102,27 @@ def type_line(text):
     mon_cmd("sendkey ret")
 
 
-def latest_listing(log):
-    """The last '[MOD] listing: N module(s)' N, or None."""
-    hits = re.findall(r"\[MOD\] listing: (\d+) module\(s\)", log)
-    return int(hits[-1]) if hits else None
+def listing_events(log):
+    """Every '[MOD] listing: N module(s)' N, in order."""
+    return [int(n) for n in re.findall(r"\[MOD\] listing: (\d+) module\(s\)", log)]
 
 
-def wait_listing(count, timeout):
+def listing_cursor():
+    """Call BEFORE typing `lsmod`: the number of listing events so far."""
+    return len(listing_events(read_log()))
+
+
+def wait_listing(count, timeout, before):
+    """Wait until the listing event that follows `before` appears, and check
+    it. Taking the cursor BEFORE the command is what makes this race-free: a
+    cursor read after the command can already have passed the new line."""
     deadline = time.time() + timeout
     while time.time() < deadline:
-        if latest_listing(read_log()) == count:
-            return True
+        ev = listing_events(read_log())
+        if len(ev) > before:
+            return ev[before] == count, len(ev)
         time.sleep(0.5)
-    return False
+    return False, len(listing_events(read_log()))
 
 
 def preflight_objects():
@@ -223,11 +231,19 @@ def main():
         row(wait_for_in_file(SERIAL_LOG, "[MOD] hello loaded base=", 30),
             "insmod hello.o registers")
 
+        # Every listing assertion below needs a NEW '[MOD] listing' event
+        # (wait_listing's cursor), so a lost keystroke can never be satisfied
+        # by an earlier row's line.
+        def do_lsmod(count, label):
+            clear_line()
+            cur = listing_cursor()      # BEFORE typing — see wait_listing
+            type_line("lsmod")
+            ok, _n = wait_listing(count, 20, cur)
+            row(ok, label)
+            return ok
+
         # 2. lsmod
-        clear_line()
-        type_line("lsmod")
-        row(wait_listing(1, 20), "lsmod reports 1 module",
-            f"last listing {latest_listing(read_log())}")
+        do_lsmod(1, "lsmod reports 1 module")
 
         # 3. duplicate load, while the first is STILL loaded (order matters:
         #    after a rmmod a second insmod is a legitimate load, not a dup).
@@ -235,9 +251,7 @@ def main():
         type_line("insmod /mods/hello.o")
         row(wait_for_in_file(SERIAL_LOG, "[MOD] hello refused: already loaded", 30),
             "duplicate insmod refused")
-        clear_line()
-        type_line("lsmod")
-        row(wait_listing(1, 20), "listing still 1 after duplicate refusal")
+        do_lsmod(1, "listing still 1 after duplicate refusal")
 
         # 4. rmmod
         clear_line()
@@ -247,7 +261,20 @@ def main():
         row(wait_for_in_file(SERIAL_LOG, "[MOD] hello unloaded", 20),
             "rmmod unregisters")
 
-        # 5-8. the refusal classes
+        # 5. unknown-name and double rmmod (Review Focus 4).
+        clear_line()
+        type_line("rmmod notthere")
+        row(wait_for_in_file(SERIAL_LOG, "[MOD] notthere refused: no such module", 20),
+            "rmmod of an unknown name refused")
+        do_lsmod(0, "listing 0 after unknown rmmod")
+        # A second rmmod of an already-unloaded module: the first rmmod above
+        # proved unload; this proves the repeat is refused, not a double free.
+        clear_line()
+        type_line("rmmod hello")
+        row(wait_for_in_file(SERIAL_LOG, "[MOD] hello refused: no such module", 20),
+            "double rmmod refused")
+
+        # 6. every remaining refusal class, each followed by a fresh listing.
         cases = [
             ("insmod /mods/badsym.o",
              "[MOD] badsym refused: unknown symbol this_symbol_does_not_exist",
@@ -258,6 +285,21 @@ def main():
             ("insmod /mods/notelf.txt",
              "[MOD] notelf refused: not an ELF32 relocatable",
              "non-ELF refused"),
+            ("insmod /mods/truncelf.o",
+             "[MOD] truncelf refused: malformed ELF tables",
+             "truncated ELF refused"),
+            ("insmod /mods/hugebss.o",
+             "[MOD] hugebss refused: malformed ELF tables",
+             "overflowing NOBITS refused"),
+            ("insmod /mods/badreloc.o",
+             "[MOD] badreloc refused: malformed ELF tables",
+             "overflowing r_offset refused"),
+            ("insmod /mods/noinit.o",
+             "[MOD] noinit refused: no mod_init",
+             "missing mod_init refused"),
+            ("insmod /mods/initfail.o",
+             "[MOD] initfail refused: init returned 7",
+             "non-zero init refused"),
             ("insmod /mods/nosuch.o",
              "[MOD] nosuch refused: missing file",
              "missing file refused"),
@@ -266,10 +308,7 @@ def main():
             clear_line()
             type_line(cmd)
             row(wait_for_in_file(SERIAL_LOG, needle, 30), label, needle)
-            clear_line()
-            type_line("lsmod")
-            row(wait_listing(0, 20), f"listing 0 after {label}",
-                f"last listing {latest_listing(read_log())}")
+            do_lsmod(0, f"listing 0 after {label}")
 
         log = read_log()
         row("[PANIC]" not in log, "no kernel panic")

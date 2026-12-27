@@ -712,6 +712,7 @@ else if (strncmp(cmd_b, "mount", 5) == 0) { cmd_mount(); }
 else if (strncmp(cmd_b, "umount", 6) == 0) { cmd_umount(); }
 // --- LOADABLE KERNEL MODULES (v38.175) ---
 else if (strncmp(cmd_b, "insmod ", 7) == 0) { cmd_insmod_arg(); }
+else if (strcmp(cmd_b, "insmod") == 0) { print("usage: insmod <path>\n", 0x0C); }
 else if (strncmp(cmd_b, "rmmod ", 6) == 0 || strcmp(cmd_b, "rmmod") == 0) { cmd_rmmod_arg(); }
 else if (strcmp(cmd_b, "lsmod") == 0) { cmd_lsmod(); }
 else if (strncmp(cmd_b, "unmount ", 8) == 0) { cmd_umount(); }

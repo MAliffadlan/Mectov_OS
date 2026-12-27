@@ -11,12 +11,12 @@
 // terminal redirects to the terminal's IPC queue, so only write_serial_string
 // reaches scripts/kmod_test.py (same rule as vfs_mount.c → mount_test.py).
 //
-// Locking: module_lock protects the module list only. Module code (init/exit)
-// and kmalloc are never called with it held. The list is read/written from
-// task context only (the shell is the single caller; no IRQ path touches it),
-// so a plain spinlock is enough — no irqsave needed, but take it cli-safe by
-// using spin_lock_irqsave anyway: the cost is ~zero and it keeps the lock
-// usable if a future caller arrives with interrupts in an unknown state.
+// Locking (docs/kernel-locking.md): module_lock protects the module list and
+// the in-flight table. Module code (init/exit) and kmalloc are never called
+// with it held. `insmod x &` runs run_cmd_internal() from a background job
+// WITHOUT the shell's serialization, so two operations on the same name can
+// interleave across cores; the in-flight table closes that window — the
+// holder of a name is the only task that may register or unlink it.
 #include "../include/module.h"
 #include "../include/mem.h"
 #include "../include/serial.h"
@@ -25,7 +25,7 @@
 #include "../include/spinlock.h"
 #include "../include/types.h"
 
-// ---- ELF32 shapes (file-local; PT_LOAD loader in loader.c is separate) ----
+// ---- ELF32 shapes (file-local; the PT_LOAD loader in loader.c is separate) ----
 #define EI_CLASS    4
 #define EI_DATA     5
 #define ELFCLASS32  1
@@ -33,6 +33,7 @@
 #define ET_REL      1
 #define EM_386      3
 #define SHT_SYMTAB  2
+#define SHT_STRTAB  3
 #define SHT_NOBITS  8
 #define SHT_REL     9
 #define SHF_ALLOC   0x2
@@ -83,6 +84,13 @@ typedef struct {
 static module_t   modules[MAX_MODULES];
 static spinlock_t module_lock = SPINLOCK_INIT;
 
+// Names with an insmod/rmmod in progress. Empty string = free slot.
+static char inflight[MAX_MODULES][MODULE_NAME_MAX];
+// Slots claimed by an insmod that has not registered yet. Without this, two
+// concurrent loads of DIFFERENT names both see slot 0 as free and one
+// overwrites the other at registration.
+static int  slot_reserved[MAX_MODULES];
+
 #define MOD_R_386_32    1
 #define MOD_R_386_PC32  2
 
@@ -118,22 +126,74 @@ static void log_refused(const char* name, const char* reason, const char* arg) {
 }
 
 // Basename minus extension, capped at MODULE_NAME_MAX-1. "/mods/x.o" -> "x".
-static void module_name_from_path(const char* path, char* out) {
+// Returns 0 when the basename fits; -1 for an empty or over-long name (a
+// silently truncated name would let two different files collide on one slot).
+static int module_name_from_path(const char* path, char* out) {
     const char* base = path;
     for (const char* p = path; *p; p++)
         if (*p == '/') base = p + 1;
     int n = 0;
-    while (base[n] && base[n] != '.' && n < MODULE_NAME_MAX - 1) {
+    while (base[n] && base[n] != '.') {
+        if (n >= MODULE_NAME_MAX - 1) return -1;
         out[n] = base[n];
         n++;
     }
     out[n] = '\0';
+    return n > 0 ? 0 : -1;
 }
 
+// ---- list + in-flight helpers (caller holds module_lock) ----
 static int list_find(const char* name) {
     for (int i = 0; i < MAX_MODULES; i++)
         if (modules[i].in_use && strcmp(modules[i].name, name) == 0) return i;
     return -1;
+}
+
+static int list_free_slot(void) {
+    for (int i = 0; i < MAX_MODULES; i++)
+        if (!modules[i].in_use && !slot_reserved[i]) return i;
+    return -1;
+}
+
+static int inflight_find(const char* name) {
+    for (int i = 0; i < MAX_MODULES; i++)
+        if (inflight[i][0] && strcmp(inflight[i], name) == 0) return i;
+    return -1;
+}
+
+static int inflight_claim(const char* name) {
+    if (inflight_find(name) >= 0) return -1;
+    for (int i = 0; i < MAX_MODULES; i++) {
+        if (inflight[i][0]) continue;
+        int n = 0;
+        while (name[n] && n < MODULE_NAME_MAX - 1) { inflight[i][n] = name[n]; n++; }
+        inflight[i][n] = '\0';
+        return 0;
+    }
+    return -1;
+}
+
+static void inflight_release(const char* name) {
+    int i = inflight_find(name);
+    if (i >= 0) inflight[i][0] = '\0';
+}
+
+// Duplicate check, in-flight claim, and slot reservation in ONE acquisition.
+// Returns the reserved slot index or -1 (one of *why set). Reserving before
+// mod_init() means a "too many modules" refusal never runs init first.
+static int claim_slot(const char* name, const char** why) {
+    uint32_t nf = spin_lock_irqsave(&module_lock);
+    int slot = -1;
+    if (list_find(name) >= 0 || inflight_find(name) >= 0) {
+        *why = "already loaded";
+    } else if ((slot = list_free_slot()) < 0 || inflight_claim(name) < 0) {
+        *why = "too many modules";
+        slot = -1;
+    } else {
+        slot_reserved[slot] = 1;
+    }
+    spin_unlock_irqrestore(&module_lock, nf);
+    return slot;
 }
 
 static ksym_t* ksym_lookup(const char* name) {
@@ -152,10 +212,12 @@ int module_count(void) {
 }
 
 void module_list_print(void) {
-    write_serial_string("[MOD] listing: ");
-    log_dec((uint32_t)module_count());
-    write_serial_string(" module(s)\n");
     uint32_t nf = spin_lock_irqsave(&module_lock);
+    int count = 0;
+    for (int i = 0; i < MAX_MODULES; i++) if (modules[i].in_use) count++;
+    write_serial_string("[MOD] listing: ");
+    log_dec((uint32_t)count);
+    write_serial_string(" module(s)\n");
     for (int i = 0; i < MAX_MODULES; i++) {
         if (!modules[i].in_use) continue;
         write_serial_string("[MOD]   ");
@@ -171,58 +233,79 @@ void module_list_print(void) {
 
 int module_load(const char* path) {
     char name[MODULE_NAME_MAX];
-    module_name_from_path(path, name);
+    if (module_name_from_path(path, name) != 0) {
+        log_refused(path, "invalid name", NULL);
+        return -1;
+    }
 
-    // Duplicate check before any allocation.
-    uint32_t nf = spin_lock_irqsave(&module_lock);
-    int dup = list_find(name) >= 0;
-    spin_unlock_irqrestore(&module_lock, nf);
-    if (dup) { log_refused(name, "already loaded", NULL); return -1; }
+    const char* why = NULL;
+    int slot = claim_slot(name, &why);
+    if (slot < 0) { log_refused(name, why, NULL); return -1; }
+
+    uint8_t* block = NULL;
+    int ret = -1;
 
     uint8_t* file = (uint8_t*)kmalloc(MODULE_FILE_MAX);
-    if (!file) { log_refused(name, "too large", NULL); return -1; }
+    if (!file) { why = "too large"; goto out; }
     int rd = vfs_read_file(path, (char*)file, MODULE_FILE_MAX);
-    if (rd < 0) { kfree(file); log_refused(name, "missing file", NULL); return -1; }
-    if (rd >= MODULE_FILE_MAX) { kfree(file); log_refused(name, "too large", NULL); return -1; }
+    if (rd < 0) { why = "missing file"; goto out_file; }
+    if (rd >= MODULE_FILE_MAX) { why = "too large"; goto out_file; }
     uint32_t fsize = (uint32_t)rd;
 
     // ---- header ----
-    if (fsize < sizeof(elf32_ehdr_t)) {
-        kfree(file); log_refused(name, "not an ELF32 relocatable", NULL); return -1;
-    }
+    if (fsize < sizeof(elf32_ehdr_t)) { why = "not an ELF32 relocatable"; goto out_file; }
     elf32_ehdr_t* eh = (elf32_ehdr_t*)file;
     if (eh->e_ident[0] != 0x7F || eh->e_ident[1] != 'E' ||
         eh->e_ident[2] != 'L' || eh->e_ident[3] != 'F' ||
         eh->e_ident[EI_CLASS] != ELFCLASS32 ||
         eh->e_ident[EI_DATA] != ELFDATA2LSB ||
         eh->e_type != ET_REL || eh->e_machine != EM_386) {
-        kfree(file); log_refused(name, "not an ELF32 relocatable", NULL); return -1;
+        why = "not an ELF32 relocatable"; goto out_file;
     }
 
     // ---- table bounds (trust boundary: never index past the file) ----
     if (eh->e_shentsize != sizeof(elf32_shdr_t) ||
         eh->e_shnum == 0 || eh->e_shnum > MAX_SHDRS ||
         (uint64_t)eh->e_shoff + (uint64_t)eh->e_shnum * sizeof(elf32_shdr_t) > fsize) {
-        kfree(file); log_refused(name, "malformed ELF tables", NULL); return -1;
+        why = "malformed ELF tables"; goto out_file;
     }
     elf32_shdr_t* sh = (elf32_shdr_t*)(file + eh->e_shoff);
     for (int i = 0; i < eh->e_shnum; i++) {
         if (sh[i].sh_type == SHT_NOBITS) continue;
         if ((uint64_t)sh[i].sh_offset + (uint64_t)sh[i].sh_size > fsize) {
-            kfree(file); log_refused(name, "malformed ELF tables", NULL); return -1;
+            why = "malformed ELF tables"; goto out_file;
+        }
+        // A SHT_SYMTAB's string table must itself be a real in-file SHT_STRTAB;
+        // otherwise a crafted sh_link points the symbol-name walk anywhere.
+        if (sh[i].sh_type == SHT_SYMTAB) {
+            if (sh[i].sh_link >= eh->e_shnum ||
+                sh[sh[i].sh_link].sh_type != SHT_STRTAB ||
+                sh[i].sh_entsize != sizeof(elf32_sym_t) ||
+                (sh[i].sh_size % sizeof(elf32_sym_t)) != 0 ||
+                (uint64_t)sh[sh[i].sh_link].sh_offset +
+                    sh[sh[i].sh_link].sh_size > fsize) {
+                why = "malformed ELF tables"; goto out_file;
+            }
         }
     }
 
     // ---- place SHF_ALLOC sections in one block ----
-    uint32_t total = 0;
-    for (int i = 0; i < eh->e_shnum; i++)
-        if ((sh[i].sh_flags & SHF_ALLOC) && sh[i].sh_type != 0 /* SHT_NULL */)
-            total += (sh[i].sh_size + 3) & ~3u;
-    if (total == 0) {
-        kfree(file); log_refused(name, "malformed ELF tables", NULL); return -1;
+    // 64-bit arithmetic and a per-section cap: (sh_size + 3) & ~3u wraps to 0
+    // for sh_size >= 0xFFFFFFFD, so a trusting total would kmalloc a tiny
+    // block that the copy step then overruns with ~4 GB.
+    uint64_t total64 = 0;
+    for (int i = 0; i < eh->e_shnum; i++) {
+        if (!(sh[i].sh_flags & SHF_ALLOC) || sh[i].sh_type == 0) continue;
+        if (sh[i].sh_size > MODULE_FILE_MAX) { why = "malformed ELF tables"; goto out_file; }
+        total64 += ((uint64_t)sh[i].sh_size + 3) & ~(uint64_t)3;
     }
-    uint8_t* block = (uint8_t*)kmalloc(total);
-    if (!block) { kfree(file); log_refused(name, "too large", NULL); return -1; }
+    if (total64 == 0 || total64 > MODULE_FILE_MAX) {
+        why = "malformed ELF tables"; goto out_file;
+    }
+    uint32_t total = (uint32_t)total64;
+
+    block = (uint8_t*)kmalloc(total);
+    if (!block) { why = "too large"; goto out_file; }
 
     uint8_t* secbase[MAX_SHDRS];
     uint32_t off = 0;
@@ -235,7 +318,7 @@ int module_load(const char* path) {
         } else {
             memcpy(block + off, file + sh[i].sh_offset, sh[i].sh_size);
         }
-        off += (sh[i].sh_size + 3) & ~3u;
+        off += (uint32_t)(((uint64_t)sh[i].sh_size + 3) & ~(uint64_t)3);
     }
 
     // ---- relocations: type first, then symbol ----
@@ -243,13 +326,13 @@ int module_load(const char* path) {
         if (sh[i].sh_type != SHT_REL) continue;
         if (sh[i].sh_info >= eh->e_shnum ||
             !(sh[sh[i].sh_info].sh_flags & SHF_ALLOC) ||
+            !secbase[sh[i].sh_info] ||
             sh[i].sh_link >= eh->e_shnum ||
             sh[sh[i].sh_link].sh_type != SHT_SYMTAB ||
             (sh[i].sh_size % sizeof(elf32_rel_t)) != 0 ||
             (sh[sh[i].sh_link].sh_size % sizeof(elf32_sym_t)) != 0 ||
             sh[sh[i].sh_link].sh_link >= eh->e_shnum) {
-            kfree(block); kfree(file);
-            log_refused(name, "malformed ELF tables", NULL); return -1;
+            why = "malformed ELF tables"; goto out_block;
         }
         elf32_shdr_t* symt = &sh[sh[i].sh_link];
         elf32_shdr_t* strt = &sh[symt->sh_link];
@@ -259,6 +342,7 @@ int module_load(const char* path) {
         elf32_rel_t* rels = (elf32_rel_t*)(file + sh[i].sh_offset);
         uint32_t nrels = sh[i].sh_size / sizeof(elf32_rel_t);
         uint8_t* target = secbase[sh[i].sh_info];
+        uint32_t tsize = sh[sh[i].sh_info].sh_size;
 
         for (uint32_t r = 0; r < nrels; r++) {
             uint32_t type = rels[r].r_info & 0xFF;
@@ -267,26 +351,27 @@ int module_load(const char* path) {
             // record often names _GLOBAL_OFFSET_TABLE_, and "unsupported
             // relocation" must not be masked by an "unknown symbol" refusal.
             if (type != MOD_R_386_32 && type != MOD_R_386_PC32) {
-                kfree(block); kfree(file);
-                log_refused(name, "unsupported relocation", NULL); return -1;
+                why = "unsupported relocation"; goto out_block;
             }
-            if (symi >= nsyms ||
-                rels[r].r_offset + 4 > sh[sh[i].sh_info].sh_size) {
-                kfree(block); kfree(file);
-                log_refused(name, "malformed ELF tables", NULL); return -1;
+            // Overflow-safe target bound: r_offset + 4 wraps for near-4GB
+            // offsets and would pass any naive check, patching before block.
+            if (symi >= nsyms || rels[r].r_offset > tsize ||
+                tsize - rels[r].r_offset < 4) {
+                why = "malformed ELF tables"; goto out_block;
             }
             elf32_sym_t* s = &syms[symi];
             if (s->st_name >= strt->sh_size) {
-                kfree(block); kfree(file);
-                log_refused(name, "malformed ELF tables", NULL); return -1;
+                why = "malformed ELF tables"; goto out_block;
             }
             const char* sname = strtab + s->st_name;
             uint32_t S;
             if (s->st_shndx == SHN_UNDEF) {
                 ksym_t* k = ksym_lookup(sname);
                 if (!k) {
-                    kfree(block); kfree(file);
-                    log_refused(name, "unknown symbol", sname); return -1;
+                    // Log BEFORE any free: sname points into the staging image.
+                    log_refused(name, "unknown symbol", sname);
+                    ret = -1;
+                    goto out_block;
                 }
                 S = (uint32_t)k->addr;
             } else if (s->st_shndx == SHN_ABS) {
@@ -294,17 +379,16 @@ int module_load(const char* path) {
             } else if (s->st_shndx < eh->e_shnum && secbase[s->st_shndx]) {
                 S = (uint32_t)(secbase[s->st_shndx] + s->st_value);
             } else {
-                kfree(block); kfree(file);
-                log_refused(name, "malformed ELF tables", NULL); return -1;
+                why = "malformed ELF tables"; goto out_block;
             }
             uint32_t P = (uint32_t)(target + rels[r].r_offset);
-            // ELF32 REL: addend lives in the word being patched.
+            // ELF32 REL: the addend lives in the word being patched.
             uint32_t A = *(uint32_t*)P;
             *(uint32_t*)P = (type == MOD_R_386_32) ? (S + A) : (S + A - P);
         }
     }
 
-    // ---- find mod_init / mod_exit ----
+    // ---- find mod_init / mod_exit (must live in a LOADED section) ----
     int (*init)(void) = NULL;
     int (*exitfn)(void) = NULL;
     for (int i = 0; i < eh->e_shnum; i++) {
@@ -315,41 +399,41 @@ int module_load(const char* path) {
         uint32_t nsyms = sh[i].sh_size / sizeof(elf32_sym_t);
         for (uint32_t s = 0; s < nsyms; s++) {
             if (syms[s].st_name >= strsize) continue;
-            const char* sname = strtab + syms[s].st_name;
             if (syms[s].st_shndx == SHN_UNDEF || syms[s].st_shndx >= eh->e_shnum)
                 continue;
+            // secbase[] is NULL for non-ALLOC sections; NULL + st_value would
+            // call an arbitrary address (the export boundary, bypassed).
+            if (!secbase[syms[s].st_shndx]) continue;
+            const char* sname = strtab + syms[s].st_name;
             uint32_t addr = (uint32_t)(secbase[syms[s].st_shndx] + syms[s].st_value);
             if (strcmp(sname, "mod_init") == 0) init = (int (*)(void))addr;
             else if (strcmp(sname, "mod_exit") == 0) exitfn = (int (*)(void))addr;
         }
     }
     kfree(file);  // sections are copied; the staging image is no longer needed
+    file = NULL;
 
-    if (!init) {
-        kfree(block); log_refused(name, "no mod_init", NULL); return -1;
-    }
-    int rc = init();
-    if (rc != 0) {
-        kfree(block);
-        write_serial_string("[MOD] ");
-        write_serial_string(name);
-        write_serial_string(" refused: init returned ");
-        log_dec((uint32_t)rc);
-        write_serial_string("\n");
-        return -1;
+    if (!init) { why = "no mod_init"; goto out_block; }
+    {
+        int rc = init();
+        if (rc != 0) {
+            // Free WITHOUT mod_exit: init did not complete, so there is no
+            // initialized state to tear down.
+            kfree(block);
+            write_serial_string("[MOD] ");
+            write_serial_string(name);
+            write_serial_string(" refused: init returned ");
+            log_dec((uint32_t)rc);
+            write_serial_string("\n");
+            uint32_t nf2 = spin_lock_irqsave(&module_lock);
+            inflight_release(name);
+            slot_reserved[slot] = 0;
+            spin_unlock_irqrestore(&module_lock, nf2);
+            return -1;
+        }
     }
 
-    nf = spin_lock_irqsave(&module_lock);
-    int slot = -1;
-    for (int i = 0; i < MAX_MODULES; i++)
-        if (!modules[i].in_use) { slot = i; break; }
-    if (slot < 0) {
-        spin_unlock_irqrestore(&module_lock, nf);
-        // Registered after init; module stays un-init'ed on the refusal path.
-        kfree(block);
-        log_refused(name, "too many modules", NULL);
-        return -1;
-    }
+    uint32_t nf = spin_lock_irqsave(&module_lock);
     int n = 0;
     while (name[n] && n < MODULE_NAME_MAX - 1) { modules[slot].name[n] = name[n]; n++; }
     modules[slot].name[n] = '\0';
@@ -358,23 +442,41 @@ int module_load(const char* path) {
     modules[slot].init = init;
     modules[slot].exit = exitfn;
     modules[slot].in_use = 1;
+    inflight_release(name);
+    slot_reserved[slot] = 0;
     spin_unlock_irqrestore(&module_lock, nf);
 
     log_loaded(name, (uint32_t)block, total);
     return 0;
+
+out_block:
+    kfree(block);
+out_file:
+    if (file) kfree(file);
+out:
+    if (why) log_refused(name, why, NULL);
+    nf = spin_lock_irqsave(&module_lock);
+    inflight_release(name);
+    slot_reserved[slot] = 0;
+    spin_unlock_irqrestore(&module_lock, nf);
+    return ret;
 }
 
 int module_unload(const char* name) {
+    // Claim the name so a concurrent insmod/rmmod cannot resolve the same
+    // module twice (two rmmods would both mod_exit + kfree the block).
     uint32_t nf = spin_lock_irqsave(&module_lock);
     int slot = list_find(name);
-    if (slot < 0) {
-        spin_unlock_irqrestore(&module_lock, nf);
+    int busy = inflight_find(name) >= 0;
+    if (slot >= 0 && !busy) inflight_claim(name);
+    spin_unlock_irqrestore(&module_lock, nf);
+
+    if (slot < 0 || busy) {
         log_refused(name, "no such module", NULL);
         return -1;
     }
-    int (*exitfn)(void) = modules[slot].exit;
-    spin_unlock_irqrestore(&module_lock, nf);
 
+    int (*exitfn)(void) = modules[slot].exit;
     if (exitfn) exitfn();
 
     nf = spin_lock_irqsave(&module_lock);
@@ -384,6 +486,7 @@ int module_unload(const char* name) {
     modules[slot].size = 0;
     modules[slot].init = NULL;
     modules[slot].exit = NULL;
+    inflight_release(name);
     spin_unlock_irqrestore(&module_lock, nf);
 
     kfree((void*)base);

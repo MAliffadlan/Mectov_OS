@@ -109,3 +109,14 @@ task's register frame / address space in place and are cheap. Everything else
 runs preemptible under its structure locks. `SYS_FORK` and
 `SYS_THREAD_CREATE` already take their own `cli()` internally, so they need
 no entry cli.
+
+## Loadable module table (v38.175)
+
+`src/sys/module.c` has one lock, `module_lock`, guarding the resident module
+list, the in-flight-name table and the reserved-slot table. It is a leaf in
+the ordering: nothing takes another lock while holding it except
+`serial_lock`, which is the innermost in the tree (it is taken by every
+logging path, including the panic path, and never calls back out).
+`module_list_print` therefore nests `module_lock > serial_lock`, which is the
+only new order this release introduces. Module code (`mod_init`/`mod_exit`)
+and `kmalloc`/`kfree` are never called with `module_lock` held.

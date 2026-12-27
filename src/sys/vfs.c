@@ -925,6 +925,24 @@ void vfs_init() {
             changed += vfs_update_file_if_needed("mods/badsym.o", (const char*)_binary_build_mods_badsym_o_start, _binary_build_mods_badsym_o_end - _binary_build_mods_badsym_o_start);
             changed += vfs_update_file_if_needed("mods/badrel.o", (const char*)_binary_build_mods_badrel_o_start, _binary_build_mods_badrel_o_end - _binary_build_mods_badrel_o_start);
             changed += vfs_update_file_if_needed("mods/notelf.txt", (const char*)_binary_build_mods_notelf_txt_start, _binary_build_mods_notelf_txt_end - _binary_build_mods_notelf_txt_start);
+            // Refusal fixtures added by the final-review fix pass: no mod_init,
+            // mod_init returns non-zero, and three crafted objects for the
+            // bounds checks (huge NOBITS, overflowing r_offset, truncated ELF).
+            extern uint8_t _binary_build_mods_noinit_o_start[];
+            extern uint8_t _binary_build_mods_noinit_o_end[];
+            extern uint8_t _binary_build_mods_initfail_o_start[];
+            extern uint8_t _binary_build_mods_initfail_o_end[];
+            extern uint8_t _binary_build_mods_hugebss_o_start[];
+            extern uint8_t _binary_build_mods_hugebss_o_end[];
+            extern uint8_t _binary_build_mods_badreloc_o_start[];
+            extern uint8_t _binary_build_mods_badreloc_o_end[];
+            extern uint8_t _binary_build_mods_truncelf_o_start[];
+            extern uint8_t _binary_build_mods_truncelf_o_end[];
+            changed += vfs_update_file_if_needed("mods/noinit.o", (const char*)_binary_build_mods_noinit_o_start, _binary_build_mods_noinit_o_end - _binary_build_mods_noinit_o_start);
+            changed += vfs_update_file_if_needed("mods/initfail.o", (const char*)_binary_build_mods_initfail_o_start, _binary_build_mods_initfail_o_end - _binary_build_mods_initfail_o_start);
+            changed += vfs_update_file_if_needed("mods/hugebss.o", (const char*)_binary_build_mods_hugebss_o_start, _binary_build_mods_hugebss_o_end - _binary_build_mods_hugebss_o_start);
+            changed += vfs_update_file_if_needed("mods/badreloc.o", (const char*)_binary_build_mods_badreloc_o_start, _binary_build_mods_badreloc_o_end - _binary_build_mods_badreloc_o_start);
+            changed += vfs_update_file_if_needed("mods/truncelf.o", (const char*)_binary_build_mods_truncelf_o_start, _binary_build_mods_truncelf_o_end - _binary_build_mods_truncelf_o_start);
             if (mods_node >= 0) {
                 for (int i = 0; i < MAX_NODES; i++) {
                     if (!fs_nodes[i].in_use) continue;

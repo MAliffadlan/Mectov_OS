@@ -93,7 +93,9 @@ No list to update, no registration step.
 ## Building a module
 
 ```sh
-make mods        # builds build/mods/{hello.o,badsym.o,badrel.o,notelf.txt}
+make mods        # builds build/mods/: hello.o plus the refusal fixtures
+                 # (badsym, badrel, noinit, initfail, notelf.txt, and the
+                 # crafted hugebss/badreloc/truncelf from gen_bad_modules.py)
 ```
 
 The fixtures under `modules/` are compiled with the kernel's own flags
@@ -103,7 +105,7 @@ The fixtures under `modules/` are compiled with the kernel's own flags
   (the canary export path — see above);
 - `badrel.o` adds `-fPIC` on purpose (emits GOT relocations the loader refuses).
 
-All four are embedded in the kernel image with `objcopy -I binary` and seeded
+All nine are embedded in the kernel image with `objcopy -I binary` and seeded
 to `/mods/` at boot. A module written for a host with the same `gcc -m32`
 works the same way: `gcc -m32 -c -O2 -ffreestanding -fno-pie -fno-pic mod.c`
 and copy the `.o` to `/mods/`.
@@ -149,6 +151,9 @@ The serial log carries the machine-readable evidence:
 | `already loaded` | a module with that name is resident |
 | `missing file` | the path does not exist / cannot be read |
 | `too large` | file ≥ 64 KB, or no heap for the section block |
+| `too many modules` | all `MAX_MODULES` slots are resident or claimed |
+| `no such module` | `rmmod` of a name that is not loaded (or is mid-operation) |
+| `invalid name` | empty basename or a name longer than 31 characters |
 
 Every refusal leaves the module list unchanged.
 
@@ -164,9 +169,12 @@ Every refusal leaves the module list unchanged.
 - **Unload is shell-context only.** Nothing increments a refcount in v1; a
   `rmmod` from the shell is assumed not to race module code. A refcount API
   exists in the plan's non-goals, not in the code.
-- **No float/SSE.** The kernel is built soft-float and libgcc's helpers are
-  not exported; a module that emits x87/SSE code will be refused at symbol
-  resolution, not crash the FPU state.
+- **No float/SSE.** `MOD_CFLAGS` carries the kernel's `-msoft-float
+  -mno-80387 -mno-sse -mno-mmx`, so `make mods` cannot produce x87/SSE code;
+  a hand-built object that does emit it is NOT rejected by the loader — it
+  would run on the shared FPU image (the scheduler saves it per task, so the
+  state is not corrupted, but a module using SSE in Ring 0 is outside the
+  v1 contract). The loader does not scan instructions.
 
 ## The gate
 

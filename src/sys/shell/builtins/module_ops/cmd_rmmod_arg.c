@@ -11,6 +11,7 @@ void cmd_rmmod_arg(void) {
             print("usage: rmmod <name>\n", 0x0C);
             return;
         }
+        sanitize_path(name);  // both bind/umount path args go through it; so does this one
         if (module_unload(name) == 0) {
             print("rmmod: unloaded ", 0x0A);
             print(name, 0x0A);
