@@ -89,6 +89,13 @@ QODER.md
 .opencode.json
 .mcp.json
 
+# Review/scan scratch that must never be committed: `--include-uncommitted` is
+# the review-package dump from a code-review run, `.security-gate-reason` is a
+# refusal log whose scan swept disk.img/myos.bin/mectov.iso and flagged exec()
+# inside compiled binaries. Both are artefacts of a tool run, not sources.
+--include-uncommitted
+.security-gate-reason
+
 # One-off utility scripts
 refactor.py
 rewrite.py

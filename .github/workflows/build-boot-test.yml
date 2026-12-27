@@ -77,6 +77,13 @@ jobs:
           # docs/architecture/why-32bit.md for the categorisation of the
           # existing ones (most are mandated by hardware or the int 0x80 ABI).
           python3 scripts/ptr_trunc_audit.py --check
+      - name: Syscall table doc is current
+        run: |
+          # No QEMU, milliseconds. The 132-entry table in
+          # docs/architecture/syscalls.md is generated from src/include/
+          # syscall.h; this fails when a syscall was added without
+          # regenerating it, so the reference doc cannot drift from the ABI.
+          python3 scripts/syscall_doc_test.py
 
       - name: Build boot ISO
         run: |

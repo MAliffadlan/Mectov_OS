@@ -48,6 +48,7 @@ measurements that port produced, which are still a live to-do list.
 make clean_all && make         # -> myos.bin
 make iso                       # -> mectov.iso  (./run.sh does this for you)
 ./run.sh                      # builds the ISO, boots QEMU (KVM), 4 cores
-make check                     # 66-suite gate battery (~25 min)
-make check-quick               # 12-suite fast subset
+make check                     # full gate battery (~25 min)
+make check-quick               # fast subset
+python3 scripts/check.py --list        # the suite counts, from the tool
 ```
