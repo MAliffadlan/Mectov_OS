@@ -28,6 +28,14 @@ SECTIONS {
         KEEP(*(.initcall.20))
         KEEP(*(.initcall.*))
         __initcall_end = .;
+
+        /* Loadable kernel modules (v38.175): EXPORT_SYMBOL() entries. The
+         * loader walks [__ksym_start, __ksym_end) to resolve a module's
+         * undefined symbols. See src/include/module.h. */
+        . = ALIGN(4);
+        __ksym_start = .;
+        KEEP(*(.ksyms))
+        __ksym_end = .;
     }
 
     .bss BLOCK(4K) : ALIGN(4K) {

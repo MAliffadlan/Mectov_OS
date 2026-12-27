@@ -1,11 +1,13 @@
 #include "../include/types.h"
 #include "../include/serial.h"
+#include "../include/module.h"
 
 // Referenced by every function GCC instruments with -fstack-protector-strong
 // (-mstack-protector-guard=global keeps it out of TLS, which this kernel does
 // not set up). boot.asm seeds it from RDTSC before calling kernel_main; this
 // initializer only covers a loader that bypasses boot.asm.
 uintptr_t __stack_chk_guard = 0x4D454354u;   // 'MECT'
+EXPORT_SYMBOL(__stack_chk_guard);
 
 __attribute__((noreturn)) void __stack_chk_fail(void) {
     write_serial_string("\n[KERNEL PANIC] STACK SMASHING DETECTED\n");
@@ -13,6 +15,7 @@ __attribute__((noreturn)) void __stack_chk_fail(void) {
     panic_finish();
     for (;;) __asm__ __volatile__("hlt");
 }
+EXPORT_SYMBOL(__stack_chk_fail);
 
 // CI probe: noinline keeps the array in its own frame, so 20 bytes written
 // into a 16-byte buffer overwrite the saved canary and the return check calls
