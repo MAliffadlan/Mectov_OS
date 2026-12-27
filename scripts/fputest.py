@@ -49,6 +49,44 @@ def wait_for_in_file(path, needle, timeout):
         time.sleep(1)
     return False
 
+def read_log():
+    try:
+        with open(SERIAL_LOG, "r", errors="replace") as f:
+            return f.read()
+    except (FileNotFoundError, OSError):
+        return ""
+
+def match_lines(log, *needles):
+    """Full lines of `log` containing any of `needles`."""
+    return [ln for ln in log.splitlines() if any(n in ln for n in needles)]
+
+def needle_in_log(needle):
+    return needle in read_log()
+
+def wait_for_any(path, first, second, timeout):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        log = read_log()
+        if first in log or second in log:
+            return True
+        time.sleep(1)
+    return False
+
+def dump_serial_context():
+    """On failure, print the FPU-related serial lines: a wrong sum, a panic,
+    or the absence of the child marker all look different here and the CI log
+    otherwise carries no serial tail."""
+    log = read_log()
+    keep = match_lines(log, "FPUTEST", "[FPU]", "PANIC", "WATCHDOG",
+                       "SYS_FORK", "fork", "[SCHED]", "Killed")
+    print(f"--- serial context ({len(keep)} lines, {len(log.splitlines())} total) ---")
+    for line in keep[-40:]:
+        print(line[:200])
+    tail = log.splitlines()[-15:]
+    print(f"--- serial tail ({len(tail)} lines) ---")
+    for line in tail:
+        print(line[:200])
+
 
 def mon_cmd(cmd):
     try:
@@ -114,11 +152,22 @@ def main():
             return 1
         print("[OK] eager fxsave switching enabled")
 
-        for k in LOGIN_KEYS:
-            mon_cmd("sendkey " + k)
-            time.sleep(0.15)
-
-        if not wait_for_in_file(SERIAL_LOG, "BOOTED KERNEL LOOP", 90):
+        # The login screen repaints after "[K] login" and drops keys sent
+        # before the WM has focus (observed locally in 2 of 4 runs on a cold
+        # disk image: every key reached the PS/2 queue, no password was ever
+        # verified). Settle, then retry the whole password once before failing.
+        time.sleep(2.0)
+        ok_login = False
+        for attempt in (1, 2):
+            for k in LOGIN_KEYS:
+                mon_cmd("sendkey " + k)
+                time.sleep(0.15)
+            if wait_for_in_file(SERIAL_LOG, "BOOTED KERNEL LOOP", 45):
+                ok_login = True
+                break
+            print(f"[launch] login attempt {attempt} did not complete; retrying")
+            time.sleep(2.0)
+        if not ok_login:
             print("[FAIL] login did not complete")
             return 1
         print("[OK] logged in, desktop running")
@@ -156,16 +205,29 @@ def main():
             return 1
         print("[OK] fputest running")
 
+        # Wait for OK or FAIL of each stage: a wrong sum prints
+        # "FPUTEST CHILD FAIL x87=... want ..." and then the app still goes on,
+        # so a gate that only waits for OK reports it as "missing" after the
+        # full budget. Match both and fail fast with the actual line.
+        #
         # 120s: a 4-vCPU TCG guest on a cold disk image schedules the forked
         # child noticeably later than a warm one; 60s was measured on warm
-        # images and produced one CI failure ("child sums exact not confirmed")
-        # with every earlier marker present. The child's own computation is
-        # microseconds — this budget covers scheduling, not arithmetic.
-        for needle, what in (("FPUTEST CHILD OK", "child sums exact"),
-                             ("FPUTEST PARENT OK", "parent sums exact"),
-                             ("FPUTEST PASS", "overall PASS")):
-            if not wait_for_in_file(SERIAL_LOG, needle, 120):
-                print(f"[FAIL] {what} not confirmed (missing '{needle}')")
+        # images and produced one CI failure with every earlier marker present.
+        for ok_needle, fail_needle, what in (
+                ("FPUTEST CHILD OK", "FPUTEST CHILD FAIL", "child sums exact"),
+                ("FPUTEST PARENT OK", "FPUTEST PARENT FAIL", "parent sums exact"),
+                ("FPUTEST PASS", "FPUTEST FAIL", "overall PASS")):
+            if not wait_for_any(SERIAL_LOG, ok_needle, fail_needle, 120):
+                print(f"[FAIL] {what} not confirmed (neither '{ok_needle}' "
+                      f"nor '{fail_needle}' in 120s)")
+                dump_serial_context()
+                return 1
+            if needle_in_log(fail_needle):
+                for line in read_log().splitlines():
+                    if fail_needle in line:
+                        print(f"[FAIL] {what}: app reported failure — {line.strip()}")
+                        break
+                dump_serial_context()
                 return 1
             print(f"[OK] {what}")
 
