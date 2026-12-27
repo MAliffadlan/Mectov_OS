@@ -51,6 +51,42 @@ def wait_for_in_file(path, needle, timeout):
         time.sleep(1)
     return False
 
+def read_log():
+    try:
+        with open(SERIAL_LOG, "r", errors="replace") as f:
+            return f.read()
+    except (FileNotFoundError, OSError):
+        return ""
+
+def count_in_log(needle):
+    return read_log().count(needle)
+
+def dump_serial_context(reason):
+    """On failure, print the lines that separate the failure shapes: the loader
+    never starting (keystrokes lost), the app starting and dying (SYS_EXIT /
+    OOM), the fork landing but the child never exiting, and scheduler
+    diagnostics. Without this the CI log is just "[FAIL] fork() never
+    happened" and every shape costs another blind CI cycle."""
+    log = read_log()
+    keep = [ln for ln in log.splitlines()
+            if any(n in ln for n in ("fork", "[LOADER]", "SYS_EXIT", "[TASK]",
+                                     "[WATCH]", "[PANIC]", "WATCHDOG", "OOM",
+                                     "no memory", "kmalloc failed"))]
+    starts = log.count("[LOADER] start")
+    exits = log.count("SYS_EXIT code=")
+    forked = log.count("fork: child")
+    print(f"[diagnose] {reason}")
+    print(f"[diagnose] app starts: {starts} ('[LOADER] start'), "
+          f"SYS_EXIT lines: {exits}, 'fork: child' lines: {forked}, "
+          f"panics: {log.count('[PANIC]')}")
+    print(f"--- serial context ({len(keep)} lines, {len(log.splitlines())} total) ---")
+    for line in keep[-40:]:
+        print(line[:200])
+    tail = log.splitlines()[-15:]
+    print(f"--- serial tail ({len(tail)} lines) ---")
+    for line in tail:
+        print(line[:200])
+
 
 def mon_cmd(cmd):
     try:
@@ -168,12 +204,18 @@ def main():
                 break
             time.sleep(1.0)
         if not ok_run:
+            # The dump below carries the discriminator issue #5 needs: app
+            # starts (0 means the typed command never ran — keystrokes lost),
+            # then SYS_EXIT lines (app died on the way in) vs a live app that
+            # simply never forked (scheduler not picking the child).
             print("[FAIL] fork() never happened")
+            dump_serial_context("fork_test run phase")
             return 1
         print("[OK] fork() created a child task")
 
         if not wait_for_in_file(SERIAL_LOG, "SYS_EXIT code=0x0000002A", 30):
             print("[FAIL] child did not exit with status 42")
+            dump_serial_context("child exit phase")
             return 1
         print("[OK] child exited with status 42 (0x2A)")
 
