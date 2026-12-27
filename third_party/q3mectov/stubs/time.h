@@ -15,6 +15,12 @@ typedef struct tm tm;
 time_t q3_time(time_t *t);
 struct tm *q3_localtime(const time_t *t);
 size_t q3_strftime(char *s, size_t max, const char *fmt, const struct tm *tmv);
+/* v38.175: GCC 14 (CI's ubuntu-latest) makes implicit-function-declaration an
+ * error, and Q3's Com_Init calls asctime() for its logfile banner. The
+ * implementation lives in q3_platform.c (a fixed banner — this kernel has no
+ * wall-clock calendar), but the declaration was missing here, so the Q3
+ * variant stopped building on the newer toolchain while GCC 13 only warned. */
+char *asctime(const struct tm *tmv);
 
 #define time      q3_time
 #define localtime q3_localtime
