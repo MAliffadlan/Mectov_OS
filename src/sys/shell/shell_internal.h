@@ -143,6 +143,10 @@ void cmd_chmod_arg(void);
 void cmd_chown_arg(void);
 void cmd_mount(void);
 void cmd_umount(void);
+// loadable kernel modules (v38.175)
+void cmd_insmod_arg(void);
+void cmd_rmmod_arg(void);
+void cmd_lsmod(void);
 void cmd_tree(void);
 void cmd_tree_arg(void);
 void cmd_mkdir_arg(void);

@@ -287,8 +287,9 @@ build/mods/badsym.o: modules/badsym/bad.c | build/mods
 	$(CC) $(MOD_CFLAGS) -c $< -o $@
 build/mods/badrel.o: modules/badrel/bad.c | build/mods
 	$(CC) $(MOD_CFLAGS) -fPIC -c $< -o $@
-mods: build/mods/hello.o build/mods/badsym.o build/mods/badrel.o
-	cp modules/notelf/notelf.txt build/mods/notelf.txt
+build/mods/notelf.txt: modules/notelf/notelf.txt | build/mods
+	cp $< $@
+mods: build/mods/hello.o build/mods/badsym.o build/mods/badrel.o build/mods/notelf.txt
 
 all32: $(OBJ_DIR) myos.bin
 

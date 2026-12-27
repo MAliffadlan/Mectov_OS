@@ -255,7 +255,7 @@ void expand_alias(char* out, const char* in, int max_len) {
 const char* cmd_list[] = {
     "help","clear","mfetch","mem","memstat","kmemstats","uptime","dmesg","vfsinfo",
     "ls","cd","pwd","mkdir","touch","cat","head","tree","rm","rmdir","cp","mv","df",
-    "chmod","chown","mount","umount",
+    "chmod","chown","mount","umount","insmod","rmmod","lsmod",
     "edit","nano",
     "sh","source","export","alias","unalias","history","ps","kill","ulimit",
     "jobs","fg","bg",
@@ -710,6 +710,10 @@ else if (strncmp(cmd_b, "chown ", 6) == 0) { cmd_chown_arg(); }
 // --- MOUNT / UMOUNT (v38.42 runtime mount table) ---
 else if (strncmp(cmd_b, "mount", 5) == 0) { cmd_mount(); }
 else if (strncmp(cmd_b, "umount", 6) == 0) { cmd_umount(); }
+// --- LOADABLE KERNEL MODULES (v38.175) ---
+else if (strncmp(cmd_b, "insmod ", 7) == 0) { cmd_insmod_arg(); }
+else if (strncmp(cmd_b, "rmmod ", 6) == 0 || strcmp(cmd_b, "rmmod") == 0) { cmd_rmmod_arg(); }
+else if (strcmp(cmd_b, "lsmod") == 0) { cmd_lsmod(); }
 else if (strncmp(cmd_b, "unmount ", 8) == 0) { cmd_umount(); }
 // --- TREE ---
 else if (strcmp(cmd_b, "tree") == 0) { cmd_tree(); }

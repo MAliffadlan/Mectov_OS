@@ -23,6 +23,7 @@ measurements that port produced, which are still a live to-do list.
 * **[Memory Management](architecture/memory.md)** — Physical page allocation (PMM), Virtual Memory (VMM/Paging), heap isolation, and process tear-down safety.
 * **[Preemptive Scheduler](architecture/scheduler.md)** — Priority Round-Robin scheduler, context switching, interrupt gates, and deadlock prevention.
 * **[Syscall Subsystem](architecture/syscalls.md)** — `int 0x80` Ring 3 interface, register passing, and modular syscall dispatching (`syscall_gui`, `syscall_vfs`, `syscall_net`, etc.).
+* **[Loadable Kernel Modules](architecture/modules.md)** — ELF32 relocatable modules: `insmod`/`rmmod`/`lsmod`, the `.ksyms` export table, the two supported relocations, and every refusal class.
 * **[Why 32-bit only](architecture/why-32bit.md)** — why the 64-bit kernel was removed, and the 301-site pointer-truncation measurement it left behind as a 32-bit to-do list.
 
 ### 2. Device Drivers (`docs/drivers/`)

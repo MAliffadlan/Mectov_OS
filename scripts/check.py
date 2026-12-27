@@ -44,6 +44,10 @@ SUITES = [
     # the doc cannot drift from the header again.
     ("syscall_doc",      "syscall_doc_test.py",          30),
     ("boot",             "boot_test.py",              240),
+    # Loadable kernel modules (v38.175): insmod/lsmod/rmmod through the shell,
+    # plus every refusal class a user-writable /mods makes reachable. The gate
+    # parses [MOD] serial lines, not shell text (print() is GUI-only).
+    ("kmod",             "kmod_test.py",              300),
     # Audit H6: a crafted native node table with a parent cycle made the
     # ancestor walk spin forever at boot. This suite patches a COPY of
     # disk.img (home<->user) and requires the normal boot/login path to

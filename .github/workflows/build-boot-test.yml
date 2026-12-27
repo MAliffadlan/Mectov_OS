@@ -121,6 +121,10 @@ jobs:
             myos.bin
             disk.img
             ext2.img
+            build/mods/hello.o
+            build/mods/badsym.o
+            build/mods/badrel.o
+            build/mods/notelf.txt
           if-no-files-found: error
           retention-days: 1
 
@@ -204,6 +208,15 @@ jobs:
           # home<->user parent cycle. The pre-fix kernel spins in
           # vfs_clear_children() before login; the fixed one logs in.
           python3 scripts/vfs_cycle_test.py --timeout 240
+
+      - name: Loadable kernel modules (TCG)
+        run: |
+          # v38.175: insmod/lsmod/rmmod through the shell plus every refusal
+          # class a user-writable /mods makes reachable. The gate parses the
+          # [MOD] serial lines (shell print() is GUI-only) and pre-flights
+          # build/mods/hello.o with readelf so the canary export fixture
+          # cannot silently stop exercising the loader.
+          python3 scripts/kmod_test.py --timeout 300
 
       - name: Ring 3 syscall fuzzer regression (TCG)
         run: |

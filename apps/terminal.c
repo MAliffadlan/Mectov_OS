@@ -99,7 +99,8 @@ static const char* builtins[] = {
     "uname", "whoami", "passwd", "hostname", "env", "seq", "wc", "type", "yes",
     "printf", "sort", "uniq", "tee", "find",
     "run", "snake", "taskmgr", "flappy", "doom", "lspci", "man",
-    "ping", "host", "grep", "shutdown", "reboot", "alias", "history", 0
+    "ping", "host", "grep", "shutdown", "reboot", "alias", "history",
+    "insmod", "rmmod", "lsmod", 0
 };
 
 static int my_strlen(const char* s) {
