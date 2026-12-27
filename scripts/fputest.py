@@ -77,8 +77,11 @@ def dump_serial_context():
     or the absence of the child marker all look different here and the CI log
     otherwise carries no serial tail."""
     log = read_log()
+    # [TASK]/[WATCH] matter for the "child never ran" shape: the fork line names
+    # the child tid, and the v38.160 slot-reuse diagnostics come from those two.
     keep = match_lines(log, "FPUTEST", "[FPU]", "PANIC", "WATCHDOG",
-                       "SYS_FORK", "fork", "[SCHED]", "Killed")
+                       "SYS_FORK", "fork", "[SCHED]", "Killed",
+                       "[TASK]", "[WATCH]", "[LOAD]")
     print(f"--- serial context ({len(keep)} lines, {len(log.splitlines())} total) ---")
     for line in keep[-40:]:
         print(line[:200])
@@ -213,6 +216,17 @@ def main():
         # 120s: a 4-vCPU TCG guest on a cold disk image schedules the forked
         # child noticeably later than a warm one; 60s was measured on warm
         # images and produced one CI failure with every earlier marker present.
+        # Before waiting for the child's verdict: if the app forked at all.
+        # "fork never happened" after FPUTEST start means the app died in
+        # fork(); "fork happened, no child marker" means the CHILD never got
+        # scheduled — two different bugs the old single message conflated.
+        if not wait_for_in_file(SERIAL_LOG, "[TASK] fork:", 30):
+            print("[FAIL] fputest reached its start but never forked "
+                  "(no '[TASK] fork:' line)")
+            dump_serial_context()
+            return 1
+        print("[OK] fputest forked")
+
         for ok_needle, fail_needle, what in (
                 ("FPUTEST CHILD OK", "FPUTEST CHILD FAIL", "child sums exact"),
                 ("FPUTEST PARENT OK", "FPUTEST PARENT FAIL", "parent sums exact"),
