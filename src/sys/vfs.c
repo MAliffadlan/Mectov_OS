@@ -906,6 +906,36 @@ void vfs_init() {
         extern uint8_t _binary_udptest_elf_end[];
         changed += vfs_update_file_if_needed("apps/udptest.elf", (const char*)_binary_udptest_elf_start, _binary_udptest_elf_end - _binary_udptest_elf_start);
 
+        // Loadable kernel modules (v38.175): the module fixtures live under
+        // /mods so `insmod /mods/hello.o` is a plain VFS path. Same embed +
+        // update-if-changed rule as the apps, so a rebuilt fixture replaces
+        // the boot's copy instead of drifting.
+        {
+            int mods_node = vfs_get_node("mods");
+            if (mods_node < 0) mods_node = vfs_create_node("mods", FS_DIR, 0);
+            extern uint8_t _binary_build_mods_hello_o_start[];
+            extern uint8_t _binary_build_mods_hello_o_end[];
+            extern uint8_t _binary_build_mods_badsym_o_start[];
+            extern uint8_t _binary_build_mods_badsym_o_end[];
+            extern uint8_t _binary_build_mods_badrel_o_start[];
+            extern uint8_t _binary_build_mods_badrel_o_end[];
+            extern uint8_t _binary_build_mods_notelf_txt_start[];
+            extern uint8_t _binary_build_mods_notelf_txt_end[];
+            changed += vfs_update_file_if_needed("mods/hello.o", (const char*)_binary_build_mods_hello_o_start, _binary_build_mods_hello_o_end - _binary_build_mods_hello_o_start);
+            changed += vfs_update_file_if_needed("mods/badsym.o", (const char*)_binary_build_mods_badsym_o_start, _binary_build_mods_badsym_o_end - _binary_build_mods_badsym_o_start);
+            changed += vfs_update_file_if_needed("mods/badrel.o", (const char*)_binary_build_mods_badrel_o_start, _binary_build_mods_badrel_o_end - _binary_build_mods_badrel_o_start);
+            changed += vfs_update_file_if_needed("mods/notelf.txt", (const char*)_binary_build_mods_notelf_txt_start, _binary_build_mods_notelf_txt_end - _binary_build_mods_notelf_txt_start);
+            if (mods_node >= 0) {
+                for (int i = 0; i < MAX_NODES; i++) {
+                    if (!fs_nodes[i].in_use) continue;
+                    if (fs_nodes[i].parent != mods_node) continue;
+                    if (fs_nodes[i].type == FS_FILE) {
+                        fs_nodes[i].mode = S_IRUSR|S_IWUSR|S_IRGRP|S_IROTH; // 0644
+                    }
+                }
+            }
+        }
+
         // Ownership & permissions (v38.23): /apps binaries are seeded
         // root-owned, so give them 0755 (rwxr-xr-x) — every user can read
         // AND execute them (execdemo uses SYS_EXEC, which now checks S_IXUSR).

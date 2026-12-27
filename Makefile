@@ -191,6 +191,10 @@ OBJS = $(OBJ_DIR)/src/sys/interrupt_entry.o \
        $(SRCS:%.c=$(OBJ_DIR)/%.o) \
        $(OBJ_DIR)/boot.o \
        $(OBJ_DIR)/gcalc_mct.o \
+       $(OBJ_DIR)/mod_hello_o.o \
+       $(OBJ_DIR)/mod_badsym_o.o \
+       $(OBJ_DIR)/mod_badrel_o.o \
+       $(OBJ_DIR)/mod_notelf_txt.o \
        $(OBJ_DIR)/hello_mct.o \
        $(OBJ_DIR)/keyshow_mct.o \
        $(OBJ_DIR)/clock_mct.o \
@@ -268,6 +272,24 @@ $(OBJ_DIR)/nxtest_mct.o \
 #   make check-quick    fast subset (12 suites)
 .DEFAULT_GOAL := all32
 all: all32
+# ---- Loadable kernel modules (v38.175) ----
+# Built with the kernel's own flags. hello.o keeps the global-guard stack
+# protector on purpose: it makes __stack_chk_guard/__stack_chk_fail undefined
+# symbols, which is how the gate proves the loader resolves STT_OBJECT
+# exports. badrel.o is built -fPIC on purpose to carry unsupported
+# relocations. See src/include/module.h and docs/architecture/modules.md.
+MOD_CFLAGS = -m32 -std=gnu99 -ffreestanding -O2 -march=i686 -fno-pie -fno-pic -MMD -MP
+build/mods:
+	mkdir -p $@
+build/mods/hello.o: modules/hello/hello.c | build/mods
+	$(CC) $(MOD_CFLAGS) -fstack-protector-strong -mstack-protector-guard=global -c $< -o $@
+build/mods/badsym.o: modules/badsym/bad.c | build/mods
+	$(CC) $(MOD_CFLAGS) -c $< -o $@
+build/mods/badrel.o: modules/badrel/bad.c | build/mods
+	$(CC) $(MOD_CFLAGS) -fPIC -c $< -o $@
+mods: build/mods/hello.o build/mods/badsym.o build/mods/badrel.o
+	cp modules/notelf/notelf.txt build/mods/notelf.txt
+
 all32: $(OBJ_DIR) myos.bin
 
 .PHONY: obj-dirs
@@ -842,6 +864,17 @@ $(OBJ_DIR)/%.o: %.c | $(OBJ_DIR)
 # Auto-dependencies: include the .d files -MMD -MP emitted alongside each
 # object so header changes trigger rebuilds (see CFLAGS comment).
 -include $(OBJS:.o=.d)
+
+# Module fixtures are embedded like the .mct apps so the boot seeds them to
+# /mods without host-side image surgery (v38.175).
+$(OBJ_DIR)/mod_hello_o.o: build/mods/hello.o | $(OBJ_DIR)
+	objcopy -I binary -O elf32-i386 -B i386 $< $@
+$(OBJ_DIR)/mod_badsym_o.o: build/mods/badsym.o | $(OBJ_DIR)
+	objcopy -I binary -O elf32-i386 -B i386 $< $@
+$(OBJ_DIR)/mod_badrel_o.o: build/mods/badrel.o | $(OBJ_DIR)
+	objcopy -I binary -O elf32-i386 -B i386 $< $@
+$(OBJ_DIR)/mod_notelf_txt.o: build/mods/notelf.txt | $(OBJ_DIR)
+	objcopy -I binary -O elf32-i386 -B i386 $< $@
 
 myos.bin: $(OBJS)
 	$(LD) $(LDFLAGS) $(OBJS) -o myos.bin
