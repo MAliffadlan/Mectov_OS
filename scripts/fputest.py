@@ -156,10 +156,15 @@ def main():
             return 1
         print("[OK] fputest running")
 
+        # 120s: a 4-vCPU TCG guest on a cold disk image schedules the forked
+        # child noticeably later than a warm one; 60s was measured on warm
+        # images and produced one CI failure ("child sums exact not confirmed")
+        # with every earlier marker present. The child's own computation is
+        # microseconds — this budget covers scheduling, not arithmetic.
         for needle, what in (("FPUTEST CHILD OK", "child sums exact"),
                              ("FPUTEST PARENT OK", "parent sums exact"),
                              ("FPUTEST PASS", "overall PASS")):
-            if not wait_for_in_file(SERIAL_LOG, needle, 60):
+            if not wait_for_in_file(SERIAL_LOG, needle, 120):
                 print(f"[FAIL] {what} not confirmed (missing '{needle}')")
                 return 1
             print(f"[OK] {what}")
