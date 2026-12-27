@@ -97,8 +97,14 @@ def clear_line():
 
 
 def type_line(text):
+    # 0.12s per key is enough on a warm desktop but NOT right after the
+    # Terminal opens on a fresh-disk TCG boot (its IPC queue and the compositor
+    # are still catching up; keys typed then are silently dropped and the row
+    # waits for a [MOD] line that a truncated command never produces — the
+    # fresh-image CI failure this budget was raised for).
     for ch in text:
         mon_cmd("sendkey " + key_name(ch))
+        time.sleep(0.06)
     mon_cmd("sendkey ret")
 
 
@@ -207,7 +213,11 @@ def main():
         print("[OK] booted to login screen")
         for k in LOGIN_KEYS:
             mon_cmd("sendkey " + k)
-        if not wait_for_in_file(SERIAL_LOG, "BOOTED KERNEL LOOP", 90):
+            time.sleep(0.05)
+        # 180s: on a zeroed disk.img the first boot rebuilds the whole VFS
+        # (seeding every app + the nine module fixtures) under TCG before the
+        # desktop loop starts; 90s was measured only on already-seeded images.
+        if not wait_for_in_file(SERIAL_LOG, "BOOTED KERNEL LOOP", 180):
             print("[FAIL] login did not complete")
             return 1
         print("[OK] logged in")
@@ -217,7 +227,9 @@ def main():
             print("[FAIL] the Terminal never became ready")
             return 1
         print("[OK] terminal launched")
-        time.sleep(1.0)
+        # The Terminal logs no "ready" marker; give its IPC queue and the
+        # compositor a moment on a fresh-disk TCG boot before typing.
+        time.sleep(3.0)
         mon_cmd("mouse_move 300 176")
         mon_cmd("mouse_button 1")
         mon_cmd("mouse_button 0")

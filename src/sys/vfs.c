@@ -1418,7 +1418,52 @@ void vfs_init() {
     extern uint8_t _binary_calc_mct_end[];
     vfs_create_file("apps/calc.mct");
     vfs_write_file("apps/calc.mct", (const char*)_binary_calc_mct_start, _binary_calc_mct_end - _binary_calc_mct_start);
-    
+
+    // Loadable kernel modules (v38.175): the fresh-format path builds /apps by
+    // hand, so /mods has to be created here too. The update-in-place path
+    // above carries its own copy; a gate boot on a zeroed disk.img uses THIS
+    // one, which is why /mods was missing there and every insmod said
+    // "missing file" while every local (already-seeded) image worked.
+    {
+        int mods_node = vfs_create_node("mods", FS_DIR, 0);
+        if (mods_node >= 0) {
+            extern uint8_t _binary_build_mods_hello_o_start[];
+            extern uint8_t _binary_build_mods_hello_o_end[];
+            extern uint8_t _binary_build_mods_badsym_o_start[];
+            extern uint8_t _binary_build_mods_badsym_o_end[];
+            extern uint8_t _binary_build_mods_badrel_o_start[];
+            extern uint8_t _binary_build_mods_badrel_o_end[];
+            extern uint8_t _binary_build_mods_notelf_txt_start[];
+            extern uint8_t _binary_build_mods_notelf_txt_end[];
+            extern uint8_t _binary_build_mods_noinit_o_start[];
+            extern uint8_t _binary_build_mods_noinit_o_end[];
+            extern uint8_t _binary_build_mods_initfail_o_start[];
+            extern uint8_t _binary_build_mods_initfail_o_end[];
+            extern uint8_t _binary_build_mods_hugebss_o_start[];
+            extern uint8_t _binary_build_mods_hugebss_o_end[];
+            extern uint8_t _binary_build_mods_badreloc_o_start[];
+            extern uint8_t _binary_build_mods_badreloc_o_end[];
+            extern uint8_t _binary_build_mods_truncelf_o_start[];
+            extern uint8_t _binary_build_mods_truncelf_o_end[];
+            struct { const char* name; const uint8_t* s; const uint8_t* e; } mods[] = {
+                { "mods/hello.o",    _binary_build_mods_hello_o_start,    _binary_build_mods_hello_o_end },
+                { "mods/badsym.o",   _binary_build_mods_badsym_o_start,   _binary_build_mods_badsym_o_end },
+                { "mods/badrel.o",   _binary_build_mods_badrel_o_start,   _binary_build_mods_badrel_o_end },
+                { "mods/notelf.txt", _binary_build_mods_notelf_txt_start, _binary_build_mods_notelf_txt_end },
+                { "mods/noinit.o",   _binary_build_mods_noinit_o_start,   _binary_build_mods_noinit_o_end },
+                { "mods/initfail.o", _binary_build_mods_initfail_o_start, _binary_build_mods_initfail_o_end },
+                { "mods/hugebss.o",  _binary_build_mods_hugebss_o_start,  _binary_build_mods_hugebss_o_end },
+                { "mods/badreloc.o", _binary_build_mods_badreloc_o_start, _binary_build_mods_badreloc_o_end },
+                { "mods/truncelf.o", _binary_build_mods_truncelf_o_start, _binary_build_mods_truncelf_o_end },
+            };
+            for (unsigned i = 0; i < sizeof(mods)/sizeof(mods[0]); i++) {
+                vfs_create_file(mods[i].name);
+                vfs_write_file(mods[i].name, (const char*)mods[i].s,
+                               (int)(mods[i].e - mods[i].s));
+            }
+        }
+    }
+
     vfs_save();
 
         // v38.85: same stale-/proc/<pid> purge for the fresh-format path.
