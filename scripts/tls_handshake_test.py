@@ -175,7 +175,11 @@ def build_driver(tmp, ca_pem):
 
     out = os.path.join(tmp, "driver")
     cmd = [
-        "gcc", "-m32", "-O1", "-w",
+        # -Werror=incompatible-pointer-types: GCC 14 promotes it to an error
+        # that -w does NOT silence. Pinned here so a transport-signature drift
+        # fails this harness (where it is a one-second fix) instead of the
+        # doom-rust CI job.
+        "gcc", "-m32", "-O1", "-w", "-Werror=incompatible-pointer-types",
         # The debug dump is what makes the keylog comparison possible, and this
         # binary is host-only: it is never linked into the image.
         "-DTLS_DEBUG_SECRETS",

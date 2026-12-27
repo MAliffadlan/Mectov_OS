@@ -48,14 +48,14 @@
 
 static int g_fd = -1;
 
-static int s_send(void* io, const void* buf, uint32_t n) {
+static int s_send(void* io, const unsigned char* buf, uint32_t n) {
     (void)io;
     ssize_t r = send(g_fd, buf, n, 0);
     if (r < 0) return -1;
     return (int)r;
 }
 
-static int s_recv(void* io, void* buf, uint32_t n) {
+static int s_recv(void* io, unsigned char* buf, uint32_t n) {
     (void)io;
     ssize_t r = recv(g_fd, buf, n, 0);
     if (r < 0) {
