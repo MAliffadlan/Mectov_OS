@@ -103,7 +103,7 @@ jobs:
       - name: Create disk images
         run: |
           # Fresh, empty images — the same way run.sh creates them locally.
-          dd if=/dev/zero of=disk.img bs=512 count=4096 status=none
+          dd if=/dev/zero of=disk.img bs=512 count=8192 status=none
           dd if=/dev/zero of=ext2.img bs=1M count=16 status=none
           mkfs.ext2 -F ext2.img > /dev/null 2>&1
           # System blobs for the debloated kernel (v38.81): doom1.wad /

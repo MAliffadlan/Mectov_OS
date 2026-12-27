@@ -215,7 +215,7 @@ def ensure_images(disk, ext2, fat32):
     steps = []
     if not os.path.exists(disk):
         steps.append(["dd", "if=/dev/zero", f"of={disk}", "bs=512",
-                      "count=4096", "status=none"])
+                      "count=8192", "status=none"])
     if not os.path.exists(ext2):
         steps.append(["dd", "if=/dev/zero", f"of={ext2}", "bs=1M",
                       "count=16", "status=none"])

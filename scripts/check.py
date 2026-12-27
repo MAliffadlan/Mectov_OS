@@ -344,7 +344,7 @@ def recreate_images():
     print("[check]   (use `make check CHECK_ARGS=--keep-images` to keep current images)")
     os.chdir(ROOT)
     subprocess.run(["dd", "if=/dev/zero", "of=disk.img", "bs=512",
-                    "count=4096", "status=none"], check=True)
+                    "count=8192", "status=none"], check=True)
     # v38.107: the volume is sized from the staged Q3 payload. The generated
     # test arena is ~14 KB, so CI (and every run without retail game data) gets
     # the same 16 MB image as before and the ext2-q3.img artifact stays small;
